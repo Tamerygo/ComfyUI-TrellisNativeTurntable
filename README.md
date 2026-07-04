@@ -4,6 +4,15 @@ A ComfyUI custom node for rendering seam-free turntables (and Front/Side/Back vi
 
 It works as a "stealth" adapter around the Trellis renderer: instead of going through the PBR path (which can hang), it renders only the UV/attribute and normal passes, then does texturing and lighting in native PyTorch. This gives clean, seam-free results.
 
+## Demo
+
+<!-- Replace demo.gif with your uploaded file name. For an MP4, upload it to the repo (or drag it into a GitHub issue/PR to get a hosted link) and reference that URL here. -->
+![Turntable demo](demo.gif)
+
+## Important: requires a working Trellis workflow
+
+This is **not** a standalone node. It expects an **already working Trellis workflow** that produces a Trellis mesh, which you then feed into this node's `trellis_mesh` input. Make sure your Trellis pipeline runs correctly on its own first; this node only handles the rendering/turntable step on top of it.
+
 ## Features
 
 - **Front / Side / Back / Turntable** render modes
@@ -17,6 +26,7 @@ It works as a "stealth" adapter around the Trellis renderer: instead of going th
 ## Requirements
 
 - ComfyUI
+- **A working Trellis workflow** that outputs a Trellis mesh to feed into this node
 - A Trellis custom node package installed alongside this one (the node imports `MeshRenderer` from either `trellis2.renderers.mesh_renderer` or `trellis.renderers.mesh_renderer`)
 - A CUDA-capable GPU (the node runs on CUDA)
 
