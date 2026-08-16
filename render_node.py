@@ -78,8 +78,10 @@ class TrellisNativeTurntable:
             }
         }
 
-    RETURN_TYPES = ("IMAGE", "IMAGE", "STRING")
-    RETURN_NAMES = ("image_batch", "single_image", "camera_json")
+    # ÚJ: normal_batch a VÉGÉRE kerül, nem a camera_json elé — így a meglévő
+    # workflow-k kimeneti indexei (0,1,2) változatlanok maradnak.
+    RETURN_TYPES = ("IMAGE", "IMAGE", "STRING", "IMAGE")
+    RETURN_NAMES = ("image_batch", "single_image", "camera_json", "normal_batch")
     FUNCTION = "render_native"
     CATEGORY = "3D/Trellis"
 
@@ -201,6 +203,7 @@ class TrellisNativeTurntable:
         angles = [0.0] if render_mode == "Front" else [90.0] if render_mode == "Side" else [180.0] if render_mode == "Back" else [i * (360.0 / turntable_frames) for i in range(turntable_frames)]
 
         images = []
+        normal_images = []
         camera_data_list = []
 
         l_vec = F.normalize(torch.tensor([light_dir_x, light_dir_y, light_dir_z], device='cuda').view(3, 1, 1), p=2, dim=0)
@@ -247,15 +250,32 @@ class TrellisNativeTurntable:
             lit_img = albedo * (ambient_light + (diff * directional_light))
             mask = (out['normal'].sum(dim=0, keepdim=True) != 0).float()
 
+            # ÚJ: normal pass. A renderer 'normal' kimenete már [0..1]-be van
+            # kódolva (a szokásos n*0.5+0.5), ezért itt NEM kódoljuk újra —
+            # ez a kép közvetlenül egy normal map nézet. A háttér a semleges
+            # (0.5, 0.5, 1.0), vagyis "kifelé néző" normális, nem fekete: egy
+            # fekete háttér a downstream node-okban valódi normálisnak látszik.
+            neutral = torch.tensor([0.5, 0.5, 1.0], device='cuda').view(3, 1, 1)
+            normal_img = (out['normal'] * mask) + (neutral * (1.0 - mask))
+
             final_img = (lit_img * mask) + (bg_rgb * (1.0 - mask)) if bg_color != "Transparent" else lit_img * mask
 
             # SSAA leskálázás: az élsimítás itt, a KÉSZ képen történik.
             if ssaa_factor > 1:
                 final_img = F.avg_pool2d(final_img.unsqueeze(0), kernel_size=ssaa_factor).squeeze(0)
+                # A normálisokat is le kell skálázni, de átlagolás után újra
+                # normalizálni kell: két szomszédos normális átlaga rövidebb
+                # egységvektornál, és ez sötét szegélyt hagy az éleken.
+                normal_img = F.avg_pool2d(normal_img.unsqueeze(0), kernel_size=ssaa_factor).squeeze(0)
+                centred = (normal_img * 2.0) - 1.0
+                centred = F.normalize(centred, p=2, dim=0, eps=1e-6)
+                normal_img = (centred + 1.0) * 0.5
 
             images.append(final_img.detach().cpu().clamp(0, 1).permute(1, 2, 0))
+            normal_images.append(normal_img.detach().cpu().clamp(0, 1).permute(1, 2, 0))
 
         batch = torch.stack(images)
+        normal_batch = torch.stack(normal_images)
         camera_json_str = json.dumps({"camera_frames": camera_data_list}, indent=4)
 
-        return (batch, images[0].unsqueeze(0), camera_json_str)
+        return (batch, images[0].unsqueeze(0), camera_json_str, normal_batch)
